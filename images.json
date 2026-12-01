@@ -1,0 +1,198 @@
+{
+  "version": 1,
+  "baseDirectory": "assets/images/",
+  "items": {
+    "comida/churrasco-e-carne": {
+      "src": "",
+      "alt": "Churrasco e carne"
+    },
+    "comida/5-kg-de-arroz": {
+      "src": "",
+      "alt": "5 kg de arroz"
+    },
+    "comida/sal-grosso": {
+      "src": "",
+      "alt": "Sal grosso"
+    },
+    "comida/acucar": {
+      "src": "",
+      "alt": "Açúcar"
+    },
+    "comida/fosforo": {
+      "src": "",
+      "alt": "Fósforo"
+    },
+    "comida/2-oleos": {
+      "src": "",
+      "alt": "2 óleos"
+    },
+    "comida/mandioca": {
+      "src": "",
+      "alt": "Mandioca"
+    },
+    "comida/farofa": {
+      "src": "",
+      "alt": "Farofa"
+    },
+    "comida/salpicao": {
+      "src": "",
+      "alt": "Salpicão"
+    },
+    "comida/maionese": {
+      "src": "",
+      "alt": "Maionese"
+    },
+    "comida/salada-verde": {
+      "src": "",
+      "alt": "Salada verde"
+    },
+    "comida/palito-de-dente": {
+      "src": "",
+      "alt": "Palito de dente"
+    },
+    "comida/1-litro-de-oleo": {
+      "src": "",
+      "alt": "1 litro de óleo"
+    },
+    "comida/3-litros-de-leite": {
+      "src": "",
+      "alt": "3 litros de leite"
+    },
+    "comida/5-cabecas-de-alho": {
+      "src": "",
+      "alt": "5 cabeças de alho"
+    },
+    "comida/2-kg-de-cebola": {
+      "src": "",
+      "alt": "2 kg de cebola"
+    },
+    "comida/5-kg-de-tomate": {
+      "src": "",
+      "alt": "5 kg de tomate"
+    },
+    "comida/2-repolhos": {
+      "src": "",
+      "alt": "2 repolhos"
+    },
+    "comida/2-macos-de-cheiro-verde": {
+      "src": "",
+      "alt": "2 maços de cheiro-verde"
+    },
+    "comida/sal-fino": {
+      "src": "",
+      "alt": "Sal fino"
+    },
+    "comida/cafe": {
+      "src": "",
+      "alt": "Café"
+    },
+    "comida/vinagre": {
+      "src": "",
+      "alt": "Vinagre"
+    },
+    "comida/filtro-de-cafe": {
+      "src": "",
+      "alt": "Filtro de café"
+    },
+    "comida/1-kg-de-limao": {
+      "src": "",
+      "alt": "1 kg de limão"
+    },
+    "bebidas/3-fardos-de-refrigerante": {
+      "src": "",
+      "alt": "3 fardos de refrigerante"
+    },
+    "frutas/melancia": {
+      "src": "",
+      "alt": "Melancia"
+    },
+    "frutas/melao": {
+      "src": "",
+      "alt": "Melão"
+    },
+    "frutas/abacaxi": {
+      "src": "",
+      "alt": "Abacaxi"
+    },
+    "frutas/uva": {
+      "src": "",
+      "alt": "Uva"
+    },
+    "frutas/maca": {
+      "src": "",
+      "alt": "Maçã"
+    },
+    "frutas/banana": {
+      "src": "",
+      "alt": "Banana"
+    },
+    "frutas/laranja": {
+      "src": "",
+      "alt": "Laranja"
+    },
+    "produtos-de-limpeza/2-detergentes": {
+      "src": "",
+      "alt": "2 detergentes"
+    },
+    "produtos-de-limpeza/2-buchas": {
+      "src": "",
+      "alt": "2 buchas"
+    },
+    "produtos-de-limpeza/1-pacote-de-bombril": {
+      "src": "",
+      "alt": "1 pacote de Bombril"
+    },
+    "produtos-de-limpeza/2-desinfetantes-pequenos-para-banheiro": {
+      "src": "",
+      "alt": "2 desinfetantes pequenos para banheiro"
+    },
+    "produtos-de-limpeza/5-sacos-de-lixo-de-100-litros": {
+      "src": "",
+      "alt": "5 sacos de lixo de 100 litros"
+    },
+    "produtos-de-limpeza/1-barra-de-sabao": {
+      "src": "",
+      "alt": "1 barra de sabão"
+    },
+    "produtos-de-limpeza/1-pacote-com-12-papeis-higienicos": {
+      "src": "",
+      "alt": "1 pacote com 12 papéis higiênicos"
+    },
+    "produtos-de-limpeza/2-sabonetes": {
+      "src": "",
+      "alt": "2 sabonetes"
+    },
+    "produtos-de-limpeza/1-esponja-de-lavar-louca": {
+      "src": "",
+      "alt": "1 esponja de lavar louça"
+    },
+    "produtos-de-limpeza/1-pano-de-chao": {
+      "src": "",
+      "alt": "1 pano de chão"
+    },
+    "produtos-de-limpeza/flanelas": {
+      "src": "",
+      "alt": "Flanelas"
+    },
+    "produtos-de-limpeza/alcool": {
+      "src": "",
+      "alt": "Álcool"
+    },
+    "descartaveis/100-copos-descartaveis": {
+      "src": "",
+      "alt": "100 copos descartáveis"
+    },
+    "descartaveis/2-guardanapos": {
+      "src": "",
+      "alt": "2 guardanapos"
+    },
+    "descartaveis/1-pacote-com-50-colheres-de-sobremesa": {
+      "src": "",
+      "alt": "1 pacote com 50 colheres de sobremesa"
+    },
+    "descartaveis/50-pratinhos-descartaveis": {
+      "src": "",
+      "alt": "50 pratinhos descartáveis"
+    }
+  }
+}
