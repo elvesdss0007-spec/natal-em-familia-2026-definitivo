@@ -1,4 +1,4 @@
-import { firebaseConfig, firebaseConfigured, FIRESTORE_EVENT_ID, FIRESTORE_RULES_COMPATIBLE } from "./firebase-config.js";
+import { firebaseConfig, firebaseConfigured, FIRESTORE_EVENT_ID, FIRESTORE_RULES_COMPATIBLE } from "./firebase-config.js?v=20261202";
 import { setPanelSession } from "./panel.js";
 import { categories } from "./catalog.js";
 import { createSharedChoiceStore } from "./shared-choice-store.js";
