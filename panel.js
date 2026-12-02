@@ -136,6 +136,7 @@ function renderCollectiveView() {
 
 function render() {
   renderCollectiveView();
+  const savedScrollLeft = tabs.scrollLeft;
   tabs.replaceChildren();
   Object.keys(categories).forEach((name) => {
     const button = document.createElement("button");
@@ -144,13 +145,17 @@ function render() {
     button.role = "tab";
     button.textContent = name;
     button.setAttribute("aria-selected", String(name === active));
-    button.onclick = () => { active = name; render(); };
+    button.onclick = () => {
+      active = name;
+      render();
+    };
     tabs.append(button);
   });
+  tabs.scrollLeft = savedScrollLeft;
 
   title.textContent = active;
   items.replaceChildren();
-  const labels = categories[active];
+  const labels = categories[active] || [];
   count.textContent = `${labels.length} ${labels.length === 1 ? "item" : "itens"}`;
   if (!labels.length) {
     const box = document.createElement("div");
@@ -402,8 +407,8 @@ export function setPanelSession({ user: nextUser, store: nextStore = null, canWr
   pendingSave = null;
   ownerListenerFailed = false;
   sharedMembers = [];
-  sharedViewState = user ? "loading" : "idle";
-  sharedViewError = "";
+  sharedViewState = user ? (store ? "loading" : "error") : "idle";
+  sharedViewError = user && !store ? (error || "Visão coletiva bloqueada até confirmar a participação no servidor.") : "";
   history = [];
   historyState = user ? "loading" : "idle";
   message = error || (user ? "Verificando participação e carregando escolhas…" : "Entre para ler suas escolhas.");
