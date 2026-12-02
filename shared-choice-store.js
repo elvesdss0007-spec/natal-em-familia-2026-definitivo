@@ -37,44 +37,52 @@ export function createSharedChoiceStore({ db, uid, eventId, sdk, categories, wri
     if (!data || data.uid !== expectedUid || !validShareId(data.shareId) || !exact(data, ["createdAt,displayName,shareId,uid"]) || typeof data.displayName !== "string" || cleanName(data.displayName) !== data.displayName || !data.displayName) throw new Error("Cadastro incompatível; acesso bloqueado.");
     return data;
   };
-  const checkMap = (data, expectedUid) => {
-    if (!data || data.uid !== expectedUid || !exact(data, ["uid"])) throw new Error("Vínculo privado incompatível; acesso bloqueado.");
-  };
   const checkProjection = (data, shareId) => {
     if (!data || data.shareId !== shareId || data.active !== true || !exact(data, ["active,displayName,shareId"]) || typeof data.displayName !== "string" || data.displayName.length > 60) throw new Error("Projeção de participante inválida; acesso bloqueado.");
   };
+
+  /** Returns only a server-confirmed existing profile; null means a confirmed absence. */
+  async function getParticipantProfile() {
+    const existing = await sdk.getDocFromServer(profileRef(uid));
+    if (!existing.exists()) return null;
+    const profile = checkProfile(existing.data(), uid);
+    const projection = await sdk.getDocFromServer(memberRef(profile.shareId));
+    if (!projection.exists()) throw new Error("Cadastro/projeção incompletos; acesso bloqueado para revisão confiável.");
+    checkProjection(projection.data(), profile.shareId);
+    if (projection.data().displayName !== profile.displayName) throw new Error("Nome do cadastro e da projeção divergem; acesso bloqueado.");
+    return { uid: profile.uid, shareId: profile.shareId, displayName: profile.displayName };
+  }
 
   /** First registration writes the private profile, opaque UID map and public roster row atomically. */
   async function ensureParticipant(displayName = "") {
     const name = cleanName(displayName) || ownDisplayName;
     requireWritable();
-    return sdk.runTransaction(db, async (tx) => {
+    const result = await sdk.runTransaction(db, async (tx) => {
       const existing = await tx.get(profileRef(uid));
       if (existing.exists()) {
         const profile = checkProfile(existing.data(), uid);
-        const map = await tx.get(mapRef(profile.shareId));
         const projection = await tx.get(memberRef(profile.shareId));
-        if (!map.exists() || !projection.exists()) throw new Error("Cadastro/projeção incompletos; acesso bloqueado para revisão confiável.");
-        checkMap(map.data(), uid);
+        if (!projection.exists()) throw new Error("Cadastro/projeção incompletos; acesso bloqueado para revisão confiável.");
         checkProjection(projection.data(), profile.shareId);
-        ownShareId = profile.shareId;
-        ownDisplayName = profile.displayName || name;
-        return { created: false, shareId: profile.shareId, displayName: profile.displayName || "" };
+        if (projection.data().displayName !== profile.displayName) throw new Error("Nome do cadastro e da projeção divergem; acesso bloqueado.");
+        return { created: false, shareId: profile.shareId, displayName: profile.displayName };
       }
       if (!name) throw new Error("Cadastro bloqueado: informe um nome digitado por você.");
       const shareId = idFactory();
       if (!validShareId(shareId)) throw new Error("Identificador opaco inválido; cadastro bloqueado.");
-      const map = await tx.get(mapRef(shareId));
-      const projection = await tx.get(memberRef(shareId));
-      if (map.exists() || projection.exists()) throw new Error("Colisão de referência opaca; tente novamente.");
+      // Do not read another user's private UID map or public roster before self-registration.
+      // The rules allow create-only writes; collisions cannot overwrite and atomically fail at commit.
       const profile = { uid, shareId, displayName: name, createdAt: sdk.serverTimestamp() };
       tx.set(profileRef(uid), profile);
       tx.set(mapRef(shareId), { uid });
       tx.set(memberRef(shareId), { shareId, displayName: name, active: true });
-      ownShareId = shareId;
-      ownDisplayName = name;
       return { created: true, shareId, displayName: name };
     });
+    // Firestore may retry the callback or reject the commit (for example, a
+    // create-only collision). Publish local identity state only after commit succeeds.
+    ownShareId = result.shareId;
+    ownDisplayName = result.displayName || name;
+    return result;
   }
 
   async function getRole(displayName = "") {
@@ -93,20 +101,44 @@ export function createSharedChoiceStore({ db, uid, eventId, sdk, categories, wri
     const profile = await sdk.getDocFromServer(profileRef(ownerUid));
     if (!profile.exists()) throw new Error("Participante ativo não confirmado no servidor.");
     const data = checkProfile(profile.data(), ownerUid);
-    const [map, projection] = await Promise.all([sdk.getDocFromServer(mapRef(data.shareId)), sdk.getDocFromServer(memberRef(data.shareId))]);
-    if (!map.exists() || !projection.exists()) throw new Error("Vínculo/projeção ativos não confirmados; acesso bloqueado.");
-    checkMap(map.data(), ownerUid);
+    const projection = await sdk.getDocFromServer(memberRef(data.shareId));
+    if (!projection.exists()) throw new Error("Projeção ativa não confirmada; acesso bloqueado.");
     checkProjection(projection.data(), data.shareId);
+    if (projection.data().displayName !== data.displayName) throw new Error("Cadastro/projeção ativa incompatíveis; alteração bloqueada.");
     return { role, profile: data };
   }
   async function listMembers() {
     if (await getRole() !== "admin") throw new Error("Lista de convidados disponível somente para administração.");
-    const snap = await sdk.getDocsFromServer(sdk.collection(db, ...base, "participants"));
-    const result = [];
-    snap.forEach((entry) => {
-      const data = checkProfile(entry.data(), entry.id);
-      result.push({ uid: data.uid, shareId: data.shareId, displayName: data.displayName || "" });
+    // Profiles are retained for audit/history after revocation, so the private
+    // participant collection is not itself an active roster. Join its rows
+    // against the trusted, server-confirmed public roster; trusted revocation
+    // removes that row atomically with the tombstone.
+    const rosterQuery = sdk.query(sdk.collection(db, ...base, "sharedMembers"), sdk.where("active", "==", true));
+    const rosterSnap = await sdk.getDocsFromServer(rosterQuery);
+    const activeByShareId = new Map();
+    rosterSnap.forEach((entry) => {
+      const projection = entry.data();
+      checkProjection(projection, entry.id);
+      activeByShareId.set(entry.id, projection);
     });
+
+    const profiles = await sdk.getDocsFromServer(sdk.collection(db, ...base, "participants"));
+    const result = [];
+    const seenShareIds = new Set();
+    profiles.forEach((entry) => {
+      const raw = entry.data();
+      // Ignore retained profiles with no active projection before validating or
+      // returning their names; a revoked name must not remain in the selector.
+      if (!raw || !activeByShareId.has(raw.shareId)) return;
+      const data = checkProfile(raw, entry.id);
+      const projection = activeByShareId.get(data.shareId);
+      if (seenShareIds.has(data.shareId) || projection.displayName !== data.displayName) {
+        throw new Error("Cadastro/projeção ativa incompatíveis; lista administrativa bloqueada.");
+      }
+      seenShareIds.add(data.shareId);
+      result.push({ uid: data.uid, shareId: data.shareId, displayName: data.displayName });
+    });
+    if (seenShareIds.size !== activeByShareId.size) throw new Error("Projeção ativa sem perfil correspondente; lista administrativa bloqueada.");
     return result;
   }
 
@@ -201,33 +233,50 @@ export function createSharedChoiceStore({ db, uid, eventId, sdk, categories, wri
     const result = Object.create(null);
     snap.forEach((entry) => {
       const data = entry.data();
-      if (!allowed.has(entry.id) || data.uid !== ownerUid || data.itemId !== entry.id || typeof data.selected !== "boolean" || !validEventToken(data.lastEventId) || !validUid(data.updatedByUid)) throw new Error("Escolha incompatível com catálogo/identidade; leitura bloqueada.");
+      if (!allowed.has(entry.id) || data.uid !== ownerUid || data.itemId !== entry.id || typeof data.selected !== "boolean" || !validEventToken(data.lastEventId) || !validUid(data.updatedByUid) || !exact(data, ["itemId,lastEventId,selected,uid,updatedAt,updatedByUid"])) throw new Error("Escolha incompatível com catálogo/identidade; leitura bloqueada.");
       result[entry.id] = data.selected;
     });
     return result;
   }
   function subscribe(ownerUid, onValue, onError) {
     let active = true;
+    let guardStop = null;
     let stop = null;
-    const fail = (error) => { if (!active) return; active = false; stop?.(); onError(error); };
+    const fail = (error) => {
+      if (!active) return;
+      active = false;
+      guardStop?.(); stop?.();
+      onError(error);
+    };
     Promise.resolve().then(async () => {
-      await assertTarget(ownerUid);
+      const authorization = await assertTarget(ownerUid);
       if (!active) return;
       if (typeof sdk.onSnapshot !== "function") throw new Error("Atualização ao vivo indisponível nesta configuração.");
-      stop = sdk.onSnapshot(choicesRef(ownerUid), { includeMetadataChanges: true }, (snap) => {
-        if (!active || snap.metadata?.fromCache !== false || snap.metadata?.hasPendingWrites === true) return;
+      // Keep a server-authoritative listener on the exact roster row used by the
+      // trusted revocation transaction. Its atomic deletion makes the target's
+      // authorization change observable even when no choice document changes.
+      guardStop = sdk.onSnapshot(memberRef(authorization.profile.shareId), { includeMetadataChanges: true }, (guardSnap) => {
+        if (!active || guardSnap.metadata?.fromCache !== false || guardSnap.metadata?.hasPendingWrites === true) return;
         try {
-          const choices = Object.create(null); const eventIds = Object.create(null);
-          snap.forEach((entry) => {
-            const data = entry.data();
-            if (!allowed.has(entry.id) || data.uid !== ownerUid || data.itemId !== entry.id || typeof data.selected !== "boolean" || !validEventToken(data.lastEventId) || !validUid(data.updatedByUid)) throw new Error("Escolha incompatível com catálogo/identidade; leitura bloqueada.");
-            choices[entry.id] = data.selected; eventIds[entry.id] = data.lastEventId;
-          });
-          onValue({ choices, eventIds });
-        } catch (error) { fail(error); }
+          if (!guardSnap.exists()) throw new Error("Participante inativo; assinatura ao vivo encerrada.");
+          checkProjection(guardSnap.data(), authorization.profile.shareId);
+        } catch (error) { fail(error); return; }
+        if (stop) return;
+        stop = sdk.onSnapshot(choicesRef(ownerUid), { includeMetadataChanges: true }, (snap) => {
+          if (!active || snap.metadata?.fromCache !== false || snap.metadata?.hasPendingWrites === true) return;
+          try {
+            const choices = Object.create(null); const eventIds = Object.create(null);
+            snap.forEach((entry) => {
+              const data = entry.data();
+              if (!allowed.has(entry.id) || data.uid !== ownerUid || data.itemId !== entry.id || typeof data.selected !== "boolean" || !validEventToken(data.lastEventId) || !validUid(data.updatedByUid) || !exact(data, ["itemId,lastEventId,selected,uid,updatedAt,updatedByUid"])) throw new Error("Escolha incompatível com catálogo/identidade; leitura bloqueada.");
+              choices[entry.id] = data.selected; eventIds[entry.id] = data.lastEventId;
+            });
+            onValue({ choices, eventIds });
+          } catch (error) { fail(error); }
+        }, fail);
       }, fail);
     }).catch(fail);
-    return () => { active = false; stop?.(); stop = null; };
+    return () => { active = false; guardStop?.(); stop?.(); guardStop = null; stop = null; };
   }
   async function verifyChoice(ownerUid, itemId) {
     const { profile } = await assertTarget(ownerUid); requireItem(itemId);
@@ -237,7 +286,7 @@ export function createSharedChoiceStore({ db, uid, eventId, sdk, categories, wri
       return { selected: false, eventId: null };
     }
     const data = snap.data();
-    if (data.uid !== ownerUid || data.itemId !== itemId || typeof data.selected !== "boolean" || !validEventToken(data.lastEventId) || !validUid(data.updatedByUid)) throw new Error("Escolha incompatível na releitura do servidor; confirmação bloqueada.");
+    if (data.uid !== ownerUid || data.itemId !== itemId || typeof data.selected !== "boolean" || !validEventToken(data.lastEventId) || !validUid(data.updatedByUid) || !exact(data, ["itemId,lastEventId,selected,uid,updatedAt,updatedByUid"])) throw new Error("Escolha incompatível na releitura do servidor; confirmação bloqueada.");
     if (!shared.exists() || !exact(shared.data(), ["selected"]) || shared.data().selected !== data.selected) throw new Error("Projeção divergente; confirmação bloqueada.");
     return { selected: data.selected, eventId: data.lastEventId };
   }
@@ -245,14 +294,22 @@ export function createSharedChoiceStore({ db, uid, eventId, sdk, categories, wri
     await assertTarget(ownerUid);
     const snap = await sdk.getDocsFromServer(sdk.collection(db, ...base, "participants", ownerUid, "history"));
     const result = [];
+    const timestampMillis = (value) => {
+      try {
+        const millis = typeof value?.toMillis === "function" ? value.toMillis()
+          : typeof value?.toDate === "function" ? value.toDate().getTime()
+            : value instanceof Date ? value.getTime() : NaN;
+        return Number.isFinite(millis) ? millis : null;
+      } catch { return null; }
+    };
     snap.forEach((entry) => {
       const data = entry.data();
-      if (!validHistoryId(entry.id) || !allowed.has(data.itemId) || data.uid !== ownerUid || typeof data.selected !== "boolean" || !validUid(data.actorUid) || !data.at || !exact(data, ["actorUid,at,itemId,selected,uid"])) throw new Error("Histórico incompatível; leitura bloqueada.");
-      result.push({ id: entry.id, uid: data.uid, itemId: data.itemId, selected: data.selected, actorUid: data.actorUid, at: data.at });
+      const atMillis = timestampMillis(data?.at);
+      if (!validHistoryId(entry.id) || !allowed.has(data?.itemId) || data.uid !== ownerUid || typeof data.selected !== "boolean" || !validUid(data.actorUid) || atMillis === null || !exact(data, ["actorUid,at,itemId,selected,uid"])) throw new Error("Histórico incompatível; leitura bloqueada.");
+      result.push({ id: entry.id, uid: data.uid, itemId: data.itemId, selected: data.selected, actorUid: data.actorUid, at: data.at, atMillis });
     });
-    const millis = (value) => value?.toMillis?.() ?? value?.toDate?.()?.getTime?.() ?? (value instanceof Date ? value.getTime() : 0);
-    result.sort((a, b) => millis(b.at) - millis(a.at));
-    return result;
+    result.sort((a, b) => b.atMillis - a.atMillis);
+    return result.map(({ atMillis, ...entry }) => entry);
   }
   async function save(ownerUid, itemId, selected) {
     const { role } = await assertTarget(ownerUid);
@@ -268,7 +325,6 @@ export function createSharedChoiceStore({ db, uid, eventId, sdk, categories, wri
       const profileSnap = await tx.get(profileRefTarget);
       if (!profileSnap.exists()) throw new Error("Participante ativo não confirmado na transação.");
       const profile = checkProfile(profileSnap.data(), ownerUid);
-      const mapSnap = await tx.get(mapRef(profile.shareId));
       const projectionSnap = await tx.get(memberRef(profile.shareId));
       const currentSnap = await tx.get(canonical);
       const publicRef = publicChoiceRef(profile.shareId, itemId);
@@ -276,8 +332,9 @@ export function createSharedChoiceStore({ db, uid, eventId, sdk, categories, wri
       const historySnap = await tx.get(history);
       const adminSnap = ownerUid === uid ? null : await tx.get(adminRef(uid));
       if (historySnap.exists()) throw new Error("ID de histórico já utilizado; transação bloqueada.");
-      if (!mapSnap.exists() || !projectionSnap.exists()) throw new Error("Vínculo/projeção inativos; transação bloqueada.");
-      checkMap(mapSnap.data(), ownerUid); checkProjection(projectionSnap.data(), profile.shareId);
+      if (!projectionSnap.exists()) throw new Error("Projeção inativa; transação bloqueada.");
+      checkProjection(projectionSnap.data(), profile.shareId);
+      if (projectionSnap.data().displayName !== profile.displayName) throw new Error("Cadastro/projeção ativa incompatíveis; transação bloqueada.");
       if (ownerUid !== uid && (role !== "admin" || !adminSnap?.exists() || adminSnap.data().uid !== uid || !exact(adminSnap.data(), ["uid"]))) throw new Error("Administração não confirmada na transação; alteração bloqueada.");
       let previous;
       if (currentSnap.exists()) {
@@ -299,5 +356,5 @@ export function createSharedChoiceStore({ db, uid, eventId, sdk, categories, wri
       return { changed: true, selected, eventId: eventKey };
     });
   }
-  return Object.freeze({ ensureParticipant, getRole, getOwnShareId, listMembers, loadSharedView, subscribeSharedView, load, subscribe, verifyChoice, listHistory, save });
+  return Object.freeze({ getParticipantProfile, ensureParticipant, getRole, getOwnShareId, listMembers, loadSharedView, subscribeSharedView, load, subscribe, verifyChoice, listHistory, save });
 }
