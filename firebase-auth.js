@@ -66,7 +66,7 @@ login.onclick = async () => {
     }
     try {
       const registration = await activeStore.ensureParticipant(enteredName);
-      sessionDisplayName = registra'tion.displayName;
+      sessionDisplayName = registration.displayName;
       registrationRequired = false;
       show(authStatus, "Cadastro confirmado com o nome digitado por você.");
       show(privateStatus, "Conectando ao evento; acesso e gravações continuam sujeitos às regras do servidor.");
@@ -123,8 +123,8 @@ logout.onclick = async () => {
       logout.disabled = !user;
       activeStore = null;
       registrationRequired = false;
-      // Clear any previous account'"'"'s private data immediately, before waiting
-      // for the new user'"'"'s server-confirmed profile and projection.
+      // Clear any previous account's private data immediately, before waiting
+      // for the new user's server-confirmed profile and projection.
       setPanelSession({ user, error: user ? "Verificando a sessão e a participação no servidor." : null });
       if (!user) {
         sessionDisplayName = "";
@@ -146,7 +146,7 @@ logout.onclick = async () => {
           eventId: FIRESTORE_EVENT_ID,
           sdk: firestore,
           categories,
- '         writesAllowed: () => FIRESTORE_RULES_COMPATIBLE,
+          writesAllowed: () => FIRESTORE_RULES_COMPATIBLE,
         });
         activeStore = store;
         show(privateStatus, "Verificando o cadastro de participante no servidor.");
